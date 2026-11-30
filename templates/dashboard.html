@@ -1,0 +1,417 @@
+{% extends "base.html" %}
+{% block title %}Admin Dashboard{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div>
+    <span class="badge badge-danger">Login Defender Live Telemetry</span>
+    <h1>Login Defender &mdash; Admin Security Dashboard</h1>
+    <p class="muted-text">Real-time rule-based monitoring, lockout enforcement, and admin SMTP alerts backed by SQLite.</p>
+  </div>
+  <div class="header-actions">
+    <button type="button" class="btn btn-secondary" id="refresh-dashboard-btn">
+      Refresh Data
+    </button>
+    <button type="button" class="btn btn-primary" id="open-simulator-btn">
+      Test / Simulate Login
+    </button>
+  </div>
+</section>
+
+<!-- KPI Cards -->
+<section class="kpi-grid" aria-label="Login Security Summary Metrics">
+  <article class="kpi-card kpi-total">
+    <div class="kpi-label">Total Login Attempts</div>
+    <div class="kpi-value" id="kpi-total-logins">--</div>
+    <div class="kpi-sub">All recorded auth events</div>
+  </article>
+
+  <article class="kpi-card kpi-success">
+    <div class="kpi-label">Successful Logins</div>
+    <div class="kpi-value" id="kpi-successful-logins">--</div>
+    <div class="kpi-sub">Verified credentials</div>
+  </article>
+
+  <article class="kpi-card kpi-failed">
+    <div class="kpi-label">Failed Login Attempts</div>
+    <div class="kpi-value" id="kpi-failed-logins">--</div>
+    <div class="kpi-sub">Invalid password or denied</div>
+  </article>
+
+  <article class="kpi-card kpi-suspicious">
+    <div class="kpi-label">Suspicious Logins</div>
+    <div class="kpi-value" id="kpi-suspicious-logins">--</div>
+    <div class="kpi-sub">
+      <span id="kpi-open-alerts">0</span> open alerts &bull; Avg risk <span id="kpi-avg-risk">0</span>
+    </div>
+  </article>
+
+  <article class="kpi-card kpi-locked">
+    <div class="kpi-label">Locked Accounts</div>
+    <div class="kpi-value" id="kpi-locked-accounts">--</div>
+    <div class="kpi-sub">Active 15-minute lockouts</div>
+  </article>
+</section>
+
+<!-- Charts Row -->
+<section class="charts-grid" aria-label="Login Activity Analytics">
+  <article class="card chart-card">
+    <div class="card-head">
+      <h2>Login Activity Timeline (24h)</h2>
+      <div class="chart-legend" aria-label="Chart Legend">
+        <span class="legend-item"><span class="legend-swatch swatch-blue"></span>Normal Success</span>
+        <span class="legend-item"><span class="legend-swatch swatch-amber"></span>Failed</span>
+        <span class="legend-item"><span class="legend-swatch swatch-red"></span>Suspicious</span>
+      </div>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="timeline-chart" height="240" aria-label="Login activity timeline chart"></canvas>
+    </div>
+  </article>
+
+  <article class="card chart-card">
+    <div class="card-head">
+      <h2>Risk Distribution &amp; Signals</h2>
+    </div>
+    <div class="risk-charts-split">
+      <div class="canvas-wrap-donut">
+        <canvas id="risk-donut-chart" height="210" aria-label="Risk level distribution chart"></canvas>
+      </div>
+      <div id="signal-bars" class="signal-bars" aria-label="Triggered detection signal counts"></div>
+    </div>
+  </article>
+</section>
+
+<!-- Account Management & Security Audit Section -->
+<section class="card section-gap" aria-labelledby="account-mgmt-heading">
+  <div class="card-head">
+    <div>
+      <h2 id="account-mgmt-heading">Account Management &amp; Lockout Controls</h2>
+      <p class="muted-text small-text">Monitor locked accounts, failed attempt streaks, suspicious activities, and email notifications.</p>
+    </div>
+    <div class="tab-bar" role="tablist" aria-label="Account management views">
+      <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-mgmt-tab="lockouts">
+        Locked Accounts
+      </button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-mgmt-tab="users">
+        Registered Users
+      </button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-mgmt-tab="failed">
+        Failed Login History
+      </button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-mgmt-tab="suspicious">
+        Suspicious Activities
+      </button>
+      <button type="button" class="tab-btn" role="tab" aria-selected="false" data-mgmt-tab="notifications">
+        Admin Email Logs
+      </button>
+    </div>
+  </div>
+
+  <!-- Tab 1: Locked Accounts -->
+  <div id="mgmt-panel-lockouts" class="mgmt-panel">
+    <div tabindex="0" role="region" aria-label="Locked Accounts" class="table-wrapper compact-table-wrap">
+      <table class="responsive-table lockouts-table">
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>IP Address</th>
+            <th>Failures</th>
+            <th>Locked At</th>
+            <th>Locked Until</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="locked-accounts-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Tab 1b: Registered Users -->
+  <div id="mgmt-panel-users" class="mgmt-panel" hidden>
+    <div tabindex="0" role="region" aria-label="All Registered Users" class="table-wrapper compact-table-wrap">
+      <table class="responsive-table users-table">
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>Email</th>
+            <th>Role</th>
+            <th>Last Login Attempt</th>
+            <th>Account Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="registered-users-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Tab 2: Failed Login History & Streaks -->
+  <div id="mgmt-panel-failed" class="mgmt-panel" hidden>
+    <h3>Active &amp; Recent Failure Counters (Max 5 Before Lockout)</h3>
+    <div tabindex="0" role="region" aria-label="Failed Login Attempt Counters" class="table-wrapper compact-table-wrap">
+      <table class="responsive-table streaks-table">
+        <thead>
+          <tr>
+            <th>Username</th>
+            <th>IP Address</th>
+            <th>Consecutive Failures</th>
+            <th>Last Failed At</th>
+            <th>State</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="failed-streaks-tbody"></tbody>
+      </table>
+    </div>
+
+    <h3 class="section-gap">Failed Login Attempt History</h3>
+    <div tabindex="0" role="region" aria-label="Failed Login History" class="table-wrapper compact-table-wrap">
+      <table class="responsive-table failed-history-table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Username</th>
+            <th>IP Address</th>
+            <th>Device / Browser</th>
+            <th>Failures</th>
+            <th>Reason</th>
+          </tr>
+        </thead>
+        <tbody id="failed-history-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Tab 3: Suspicious Login Activities -->
+  <div id="mgmt-panel-suspicious" class="mgmt-panel" hidden>
+    <div tabindex="0" role="region" aria-label="Suspicious Login Activities" class="table-wrapper compact-table-wrap">
+      <table class="responsive-table suspicious-table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Username</th>
+            <th>Status</th>
+            <th>IP Address</th>
+            <th>Device</th>
+            <th>Risk</th>
+            <th>Reason</th>
+          </tr>
+        </thead>
+        <tbody id="suspicious-history-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Tab 4: Admin Email Notification History -->
+  <div id="mgmt-panel-notifications" class="mgmt-panel" hidden>
+    <div tabindex="0" role="region" aria-label="Admin Email Notification History" class="table-wrapper compact-table-wrap">
+      <table class="responsive-table notifications-table">
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Priority</th>
+            <th>Event</th>
+            <th>Username</th>
+            <th>Recipient</th>
+            <th>Subject</th>
+            <th>Delivery</th>
+          </tr>
+        </thead>
+        <tbody id="notifications-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- Security Alerts Panel -->
+<section class="card section-gap" aria-labelledby="alerts-heading">
+  <div class="card-head">
+    <div>
+      <h2 id="alerts-heading">Recent Security Alerts</h2>
+      <p class="muted-text small-text">Generated automatically whenever risk score &ge; 30 or an account lockout occurs.</p>
+    </div>
+    <div class="filter-bar">
+      <label for="alert-status-filter" class="visually-hidden">Filter alerts by status</label>
+      <select id="alert-status-filter" class="compact-select">
+        <option value="ALL">All Alerts</option>
+        <option value="OPEN">Open Only</option>
+        <option value="INVESTIGATING">Investigating</option>
+        <option value="RESOLVED">Resolved</option>
+        <option value="DISMISSED">Dismissed</option>
+      </select>
+    </div>
+  </div>
+  <div id="alerts-container" class="alerts-grid" role="region" aria-live="polite"></div>
+</section>
+
+<!-- Recent Login Activity Table -->
+<section class="card section-gap" aria-labelledby="activity-table-heading">
+  <div class="card-head">
+    <div>
+      <h2 id="activity-table-heading">Recent Login Activity</h2>
+      <p class="muted-text small-text">Live SQLite audit log with risk scores (0–100), failure counts, and detection reasons.</p>
+    </div>
+    <search>
+      <form id="activity-filter-form" class="filter-bar">
+        <label for="filter-search" class="visually-hidden">Search login activity</label>
+        <input type="search" id="filter-search" placeholder="Search user, IP, device, reason...">
+
+        <label for="filter-status" class="visually-hidden">Filter by status</label>
+        <select id="filter-status" class="compact-select">
+          <option value="ALL">All Statuses</option>
+          <option value="SUCCESS">Success</option>
+          <option value="FAILED">Failed</option>
+        </select>
+
+        <label for="filter-risk" class="visually-hidden">Filter by risk level</label>
+        <select id="filter-risk" class="compact-select">
+          <option value="ALL">All Risk Levels</option>
+          <option value="HIGH">High Risk</option>
+          <option value="MEDIUM">Medium Risk</option>
+          <option value="LOW">Low Risk</option>
+        </select>
+
+        <button type="submit" class="btn btn-secondary btn-sm">Apply</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="reset-filters-btn">Reset</button>
+      </form>
+    </search>
+  </div>
+
+  <div tabindex="0" role="region" aria-labelledby="activity-table-heading" class="table-wrapper">
+    <table class="responsive-table activity-table">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Username</th>
+          <th>Status</th>
+          <th>IP Address</th>
+          <th>Device</th>
+          <th>Risk Score</th>
+          <th>Reason / Signals</th>
+          <th>Details</th>
+        </tr>
+      </thead>
+      <tbody id="activity-tbody">
+        <tr>
+          <td colspan="8" class="empty-cell">Loading live login telemetry...</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Tracked IPs and Devices -->
+<section class="two-col-grid section-gap" aria-label="Tracked Infrastructure">
+  <article class="card">
+    <h2>Tracked IP Addresses</h2>
+    <div tabindex="0" role="region" aria-label="Tracked IP Addresses" class="table-wrapper compact-table-wrap">
+      <table class="responsive-table infra-table">
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>IP Address</th>
+            <th>Hits</th>
+            <th>Trust</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="tracked-ips-tbody"></tbody>
+      </table>
+    </div>
+  </article>
+
+  <article class="card">
+    <h2>Tracked Devices</h2>
+    <div tabindex="0" role="region" aria-label="Tracked Devices" class="table-wrapper compact-table-wrap">
+      <table class="responsive-table infra-table">
+        <thead>
+          <tr>
+            <th>User</th>
+            <th>Device</th>
+            <th>Hits</th>
+            <th>Trust</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="tracked-devices-tbody"></tbody>
+      </table>
+    </div>
+  </article>
+</section>
+
+<!-- Login Activity Details Dialog -->
+<dialog id="attempt-details-dialog" class="soc-dialog" aria-labelledby="details-dialog-title">
+  <div class="dialog-header">
+    <h2 id="details-dialog-title">Login Activity Details</h2>
+    <button type="button" class="btn btn-ghost btn-sm" id="close-details-btn" aria-label="Close details">&times;</button>
+  </div>
+  <div id="attempt-details-body" class="details-list"></div>
+</dialog>
+
+<!-- Live Login Detection Simulator Modal -->
+<dialog id="simulator-dialog" class="soc-dialog" aria-labelledby="sim-dialog-title">
+  <div class="dialog-header">
+    <h2 id="sim-dialog-title">Live Login Detection Simulator</h2>
+    <button type="button" class="btn btn-ghost btn-sm" id="close-simulator-btn" aria-label="Close simulator">&times;</button>
+  </div>
+  <p class="muted-text small-text">
+    Runs a real authentication check through the lockout guard, rule-based detection engine, SQLite audit log, and SMTP notifier.
+  </p>
+
+  <div class="preset-row">
+    <button type="button" class="btn btn-secondary btn-sm sim-preset-btn" data-preset="normal-context">Normal Context</button>
+    <button type="button" class="btn btn-secondary btn-sm sim-preset-btn" data-preset="unknown-ip">Unknown IP Context</button>
+    <button type="button" class="btn btn-secondary btn-sm sim-preset-btn" data-preset="unknown-device">Unknown Device Context</button>
+    <button type="button" class="btn btn-secondary btn-sm sim-preset-btn" data-preset="off-hours">02:20 AM Hour</button>
+  </div>
+
+  <form id="simulator-form" class="auth-form">
+    <div class="two-col-form">
+      <div class="form-group">
+        <label for="sim-username">Username</label>
+        <input type="text" id="sim-username" name="username" placeholder="Enter target username" required>
+      </div>
+      <div class="form-group">
+        <label for="sim-password">Password</label>
+        <input type="password" id="sim-password" name="password" placeholder="Enter password to test" required>
+      </div>
+    </div>
+
+    <div class="two-col-form">
+      <div class="form-group">
+        <label for="sim-ip">IP Address</label>
+        <input type="text" id="sim-ip" name="ip_address" value="127.0.0.1" required>
+      </div>
+      <div class="form-group">
+        <label for="sim-hour">Hour (0–23, optional)</label>
+        <input type="text" id="sim-hour" name="hour" inputmode="numeric" placeholder="Current hour">
+      </div>
+    </div>
+
+    <div class="form-group">
+      <label for="sim-ua">User-Agent</label>
+      <input
+        type="text"
+        id="sim-ua"
+        name="user_agent"
+        value="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
+        required
+      >
+    </div>
+
+    <div class="dialog-actions">
+      <button type="submit" class="btn btn-primary">Execute Login Attempt</button>
+    </div>
+  </form>
+
+  <div id="sim-output" class="detection-result-box" hidden role="status" aria-live="polite"></div>
+</dialog>
+
+<meta name="csrf-token" content="{{ csrf_token() }}">
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+{% block title %}Sign In{% endblock %}
+
+{% block content %}
+<section class="auth-layout single-col" aria-labelledby="login-heading">
+  <div class="card auth-card">
+    <div class="auth-header">
+      <span class="badge badge-info">Login Defender Auth Monitor</span>
+      <h1 id="login-heading">Login Defender &mdash; Sign In</h1>
+      <p class="muted-text">Every login attempt is monitored for repeated failures, unfamiliar IPs, unknown devices, and unusual login hours.</p>
+    </div>
+
+    {% if lockout_state and lockout_state.locked %}
+      <div
+        id="lockout-panel"
+        class="lockout-warning-box"
+        role="alert"
+        aria-live="assertive"
+        data-locked-until="{{ lockout_state.locked_until }}"
+        data-server-now="{{ lockout_state.server_now }}"
+      >
+        <div class="lockout-title">ACCOUNT TEMPORARILY LOCKED</div>
+        <p class="lockout-copy">Too many failed login attempts.</p>
+        <p class="lockout-copy">Please try again after:</p>
+        <div id="lockout-countdown" class="lockout-timer" aria-label="Lockout remaining time">--:--</div>
+        <p class="small-text muted-text">The login form will automatically restore when the 15-minute lockout expires.</p>
+      </div>
+    {% endif %}
+
+    <form
+      method="POST"
+      action="{{ url_for('login') }}"
+      class="auth-form"
+      id="login-form"
+      {% if lockout_state and lockout_state.locked %}hidden{% endif %}
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+      <div class="form-group">
+        <label for="username">Username <span class="req-mark" aria-hidden="true">*</span></label>
+        <input
+          type="text"
+          id="username"
+          name="username"
+          value="{{ form_username or '' }}"
+          autocomplete="username"
+          autocorrect="off"
+          autocapitalize="none"
+          spellcheck="false"
+          enterkeyhint="next"
+          required
+          {% if lockout_state and lockout_state.locked %}disabled{% endif %}
+          {% if error_field == 'username' %}aria-invalid="true"{% endif %}
+        >
+      </div>
+
+      <div class="form-group">
+        <label for="password">Password <span class="req-mark" aria-hidden="true">*</span></label>
+        <div class="password-wrapper">
+          <input
+            type="password"
+            id="password"
+            name="password"
+            autocomplete="current-password"
+            enterkeyhint="done"
+            required
+            {% if lockout_state and lockout_state.locked %}disabled{% endif %}
+            {% if error_field == 'password' %}aria-invalid="true"{% endif %}
+          >
+          <button
+            type="button"
+            class="toggle-password-btn"
+            data-toggle-password="password"
+            aria-pressed="false"
+            aria-label="Show password"
+          >
+            Show
+          </button>
+        </div>
+      </div>
+
+      {% if allow_context_override %}
+        <div class="lab-toggle-wrap">
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            id="toggle-lab-context"
+            aria-expanded="false"
+            aria-controls="lab-context-panel"
+          >
+            Development Context Override (Optional: IP / Device / Hour)
+          </button>
+        </div>
+
+        <fieldset id="lab-context-panel" class="lab-fieldset" hidden>
+          <legend>Simulate Client Context (Dev/Test Only)</legend>
+          <p class="hint-text">Leave blank to use your real server-observed IP (<code>{{ detected_ip }}</code>), User-Agent, and clock.</p>
+
+          <div class="form-group">
+            <label for="override_ip">Simulated IP Address</label>
+            <input
+              type="text"
+              id="override_ip"
+              name="override_ip"
+              placeholder="e.g. 203.0.113.99"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+            >
+          </div>
+
+          <div class="form-group">
+            <label for="override_ua">Simulated Device / User-Agent</label>
+            <select id="override_ua" name="override_ua">
+              <option value="">Use real browser User-Agent</option>
+              <option value="Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/125.0.0.0 Mobile Safari/537.36 Edg/125.0">Unknown Mobile (Edge on Android)</option>
+              <option value="curl/8.7.1">CLI Tool (curl/8.7.1)</option>
+              <option value="python-requests/2.32.0">Automated Script (Python Client)</option>
+              <option value="Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 Safari/605.1.15">Safari on macOS</option>
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label for="override_hour">Simulated Hour (0–23)</label>
+            <input
+              type="text"
+              id="override_hour"
+              name="override_hour"
+              inputmode="numeric"
+              pattern="[0-9]*"
+              placeholder="e.g. 2 for 02:15 AM (unusual hour)"
+            >
+          </div>
+        </fieldset>
+      {% endif %}
+
+      <button
+        type="submit"
+        id="login-submit-btn"
+        class="btn btn-primary btn-full"
+        {% if lockout_state and lockout_state.locked %}disabled{% endif %}
+      >
+        Sign In
+      </button>
+    </form>
+
+    {% if last_result %}
+      <div class="detection-result-box risk-{{ last_result.risk_level | lower }}">
+        <div class="detection-result-head">
+          <strong>Detection Engine Assessment</strong>
+          <span class="risk-pill risk-{{ last_result.risk_level | lower }}">
+            {{ last_result.risk_level }} ({{ last_result.risk_score }}/100)
+          </span>
+        </div>
+        <p class="small-text"><strong>Failed Attempts:</strong> {{ last_result.failed_attempts_count }}/5</p>
+        <p class="small-text"><strong>Reason:</strong> {{ last_result.reasons }}</p>
+      </div>
+    {% endif %}
+
+    <p class="auth-switch">
+      New user? <a href="{{ url_for('register') }}">Create an account</a>
+    </p>
+  </div>
+</section>
+{% endblock %}

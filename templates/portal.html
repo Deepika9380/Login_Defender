@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}User Dashboard{% endblock %}
+
+{% block content %}
+<section class="page-header">
+  <div>
+    <span class="badge {{ 'badge-warn' if security_status == 'WARNING' else 'badge-safe' }}">
+      Security Status: {{ security_status }}
+    </span>
+    <h1>Welcome, {{ current_user.username }}</h1>
+    <p class="muted-text">Review your personal login history, previous successful sign-in, failed attempts, and suspicious activity warnings.</p>
+  </div>
+  {% if current_user.role == 'admin' %}
+    <a href="{{ url_for('dashboard') }}" class="btn btn-primary">Open Login Defender Admin Dashboard</a>
+  {% endif %}
+</section>
+
+<!-- Personal Summary Cards -->
+<section class="kpi-grid" aria-label="Personal Account Security Summary">
+  <article class="kpi-card {{ 'kpi-suspicious' if security_status == 'WARNING' else 'kpi-success' }}">
+    <div class="kpi-label">Account Security Status</div>
+    <div class="kpi-value">{{ security_status }}</div>
+    <div class="kpi-sub">{{ open_alert_cnt }} active alert(s) on your account</div>
+  </article>
+
+  <article class="kpi-card kpi-total">
+    <div class="kpi-label">Previous Successful Login</div>
+    <div class="kpi-value small-kpi-val">
+      {{ previous_success.attempt_time if previous_success else 'First Session' }}
+    </div>
+    <div class="kpi-sub">
+      {% if previous_success %}
+        IP: {{ previous_success.ip_address }} &bull; {{ previous_success.device_name }}
+      {% else %}
+        No earlier successful login recorded
+      {% endif %}
+    </div>
+  </article>
+
+  <article class="kpi-card kpi-failed">
+    <div class="kpi-label">Failed Login Attempts</div>
+    <div class="kpi-value">{{ failed_history | length }}</div>
+    <div class="kpi-sub">Recent unsuccessful sign-in attempts</div>
+  </article>
+</section>
+
+<!-- Suspicious Activity Warnings -->
+<section class="card section-gap" aria-labelledby="my-warnings-heading">
+  <h2 id="my-warnings-heading">Suspicious Activity Warnings</h2>
+  {% if suspicious_warnings %}
+    <div class="alerts-grid">
+      {% for item in suspicious_warnings %}
+        <article class="alert-card severity-{{ 'high' if item.risk_level == 'HIGH' else 'medium' }}">
+          <div>
+            <div class="alert-meta">
+              <span class="risk-pill risk-{{ item.risk_level | lower }}">{{ item.risk_level }} ({{ item.risk_score }}/100)</span>
+              <strong>{{ item.status }} Login from <code>{{ item.ip_address }}</code></strong>
+            </div>
+            <div class="small-text">Device: {{ item.device_name }} &bull; Time: {{ item.attempt_time }}</div>
+            <p class="small-text muted-text">Warning: {{ item.reasons }}</p>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="muted-text">No suspicious activity warnings detected for your account.</p>
+  {% endif %}
+</section>
+
+<!-- Failed Login History -->
+<section class="card section-gap" aria-labelledby="my-failed-heading">
+  <h2 id="my-failed-heading">Failed Login History</h2>
+  <div tabindex="0" role="region" aria-labelledby="my-failed-heading" class="table-wrapper compact-table-wrap">
+    <table class="responsive-table portal-table">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Status</th>
+          <th>IP Address</th>
+          <th>Device</th>
+          <th>Risk Level</th>
+          <th>Reason</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in failed_history %}
+          <tr>
+            <th>{{ row.attempt_time }}</th>
+            <td><span class="status-pill status-failed">{{ row.status }}</span></td>
+            <td><code>{{ row.ip_address }}</code></td>
+            <td>{{ row.device_name }}</td>
+            <td><span class="risk-pill risk-{{ row.risk_level | lower }}">{{ row.risk_level }} ({{ row.risk_score }})</span></td>
+            <td>{{ row.reasons }}</td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="6" class="empty-cell">No failed login attempts recorded for your account.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- Personal Login Activity -->
+<section class="card section-gap" aria-labelledby="my-attempts-heading">
+  <h2 id="my-attempts-heading">Personal Login Activity</h2>
+  <div tabindex="0" role="region" aria-labelledby="my-attempts-heading" class="table-wrapper">
+    <table class="responsive-table portal-table">
+      <thead>
+        <tr>
+          <th>Time</th>
+          <th>Status</th>
+          <th>IP Address</th>
+          <th>Device</th>
+          <th>Risk Level</th>
+          <th>Detection Reason</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in recent_attempts %}
+          <tr>
+            <th>{{ row.attempt_time }}</th>
+            <td>
+              <span class="status-pill {{ 'status-success' if row.status == 'SUCCESS' else 'status-failed' }}">
+                {{ row.status }}
+              </span>
+            </td>
+            <td><code>{{ row.ip_address }}</code></td>
+            <td>{{ row.device_name }}</td>
+            <td>
+              <span class="risk-pill risk-{{ row.risk_level | lower }}">
+                {{ row.risk_level }} ({{ row.risk_score }})
+              </span>
+            </td>
+            <td>{{ row.reasons }}</td>
+          </tr>
+        {% else %}
+          <tr>
+            <td colspan="6" class="empty-cell">No login attempts recorded yet.</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<div class="two-col-grid section-gap">
+  <section class="card" aria-labelledby="my-ips-heading">
+    <h2 id="my-ips-heading">Tracked IP Addresses</h2>
+    {% if known_ips %}
+      <ul class="entity-list">
+        {% for ip in known_ips %}
+          <li class="entity-item">
+            <div>
+              <code class="mono">{{ ip.ip_address }}</code>
+              <div class="small-text">{{ ip.label }} &bull; Seen {{ ip.attempt_count }}x &bull; Last: {{ ip.last_seen }}</div>
+            </div>
+            <span class="badge {{ 'badge-safe' if ip.is_trusted else 'badge-warn' }}">
+              {{ 'Trusted' if ip.is_trusted else 'Unverified' }}
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted-text">No IP records recorded yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="card" aria-labelledby="my-devices-heading">
+    <h2 id="my-devices-heading">Tracked Devices</h2>
+    {% if known_devices %}
+      <ul class="entity-list">
+        {% for dev in known_devices %}
+          <li class="entity-item">
+            <div>
+              <strong>{{ dev.device_name }}</strong>
+              <div class="small-text">Seen {{ dev.attempt_count }}x &bull; Last: {{ dev.last_seen }}</div>
+            </div>
+            <span class="badge {{ 'badge-safe' if dev.is_trusted else 'badge-warn' }}">
+              {{ 'Trusted' if dev.is_trusted else 'Unverified' }}
+            </span>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="muted-text">No devices recorded yet.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
